@@ -135,10 +135,56 @@ public final class LogUtils {
       } else {
         log.info("{} (part {})={}", contextPrefix, part,  message);
       }
-    } else {
-      log.info("{} (part {})={}", contextPrefix, part, message.substring(0, adjustedSizeLimit));
-      logStringsUnderSizeLimit(log, message.substring(adjustedSizeLimit), contextPrefix, part + 1, adjustedSizeLimit);
+      return;
     }
+    List<String> parts = splitUnderByteLimit(message, adjustedSizeLimit);
+    for (int i = 0; i < parts.size(); i++) {
+      log.info("{} (part {})={}", contextPrefix, part + i, parts.get(i));
+    }
+  }
+
+  /**
+   * Splits a string into parts whose UTF-8 encoding is at most maxBytes each. Splits only fall on code point
+   * boundaries, so multi-byte characters and surrogate pairs are never cut in half.
+   * @param message string to split
+   * @param maxBytes maximum size in UTF-8 bytes of each part; must be at least 4, the size of the largest code point
+   * @return the parts, in order; joining them gives back the message
+   */
+  static List<String> splitUnderByteLimit(String message, int maxBytes) {
+    if (maxBytes < 4) {
+      throw new IllegalArgumentException("maxBytes must be at least 4");
+    }
+    List<String> parts = new ArrayList<>();
+    int start = 0;
+    int partBytes = 0;
+    int i = 0;
+    while (i < message.length()) {
+      int codePoint = message.codePointAt(i);
+      int codePointBytes = utf8Length(codePoint);
+      if (partBytes + codePointBytes > maxBytes) {
+        parts.add(message.substring(start, i));
+        start = i;
+        partBytes = 0;
+      }
+      partBytes += codePointBytes;
+      i += Character.charCount(codePoint);
+    }
+    if (start < message.length()) {
+      parts.add(message.substring(start));
+    }
+    return parts;
+  }
+
+  private static int utf8Length(int codePoint) {
+    if (codePoint < 0x80) {
+      return 1;
+    } else if (codePoint < 0x800) {
+      return 2;
+    } else if (codePoint < 0x10000) {
+      // Unpaired surrogates are encoded as '?' (1 byte) by String.getBytes, so 3 is an upper bound here
+      return 3;
+    }
+    return 4;
   }
 
   /**
